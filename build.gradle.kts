@@ -31,22 +31,22 @@ val mpsVersions = mapOf<Int, String>(
     261 to "2026.1.1",
 )
 
+fun Project.mpsLibJars(extractMps: TaskProvider<Sync>) =
+    files(extractMps).asFileTree.matching { include("lib/*.jar") }
+
 var previousMajorVersions_: List<Int> = emptyList()
 for ((majorVersion, fullVersion) in mpsVersions) {
     val previousMajorVersions = previousMajorVersions_
-    val mpsZip = rootProject.configurations.create("mpsZip_$majorVersion")
-    rootProject.dependencies {
-        mpsZip("com.jetbrains:mps:$fullVersion")
-    }
 
     project("impl$majorVersion") {
         apply(plugin = "org.jetbrains.kotlin.jvm")
-        val mpsDir = layout.buildDirectory.dir("mps")
-        if (!mpsDir.get().asFile.exists()) {
-            sync {
-                from(zipTree({ mpsZip.singleFile }))
-                into(mpsDir)
-            }
+        val mpsZip = configurations.create("mpsZip")
+        dependencies {
+            mpsZip("com.jetbrains:mps:$fullVersion")
+        }
+        val extractMps = tasks.register<Sync>("extractMps") {
+            from({ zipTree(mpsZip.singleFile) })
+            into(layout.buildDirectory.dir("mps"))
         }
 
         dependencies {
@@ -54,11 +54,7 @@ for ((majorVersion, fullVersion) in mpsVersions) {
             for (previousMajorVersion in previousMajorVersions) {
                 "implementation"(project(":impl$previousMajorVersion"))
             }
-            "compileOnly"(
-                fileTree(mpsDir).matching {
-                    include("lib/*.jar")
-                },
-            )
+            "compileOnly"(mpsLibJars(extractMps))
         }
 
         kotlinExtension.apply {
@@ -75,21 +71,13 @@ project(":lib") {
         for (mpsMajorVersion in mpsVersions.keys) {
             "implementation"(project(":impl$mpsMajorVersion"))
         }
-        "compileOnly"(
-            fileTree(project.project(":impl${mpsVersions.keys.last()}").layout.buildDirectory.dir("mps")).matching {
-                include("lib/*.jar")
-            },
-        )
+        "compileOnly"(mpsLibJars(project.project(":impl${mpsVersions.keys.last()}").tasks.named<Sync>("extractMps")))
     }
 }
 
 project(":api") {
     apply(plugin = "org.jetbrains.kotlin.jvm")
     dependencies {
-        "compileOnly"(
-            fileTree(project.project(":impl${mpsVersions.keys.last()}").layout.buildDirectory.dir("mps")).matching {
-                include("lib/*.jar")
-            },
-        )
+        "compileOnly"(mpsLibJars(project.project(":impl${mpsVersions.keys.last()}").tasks.named<Sync>("extractMps")))
     }
 }
